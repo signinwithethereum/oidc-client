@@ -1,5 +1,6 @@
-import { SiweMessage, createViemConfig } from '@signinwithethereum/siwe'
+import { type SiweMessage, createViemConfig } from '@signinwithethereum/siwe'
 import { createPublicClient, http } from 'viem'
+import { parseSignedSiwe } from '../../utils/signed-siwe'
 
 export default defineEventHandler(async (event) => {
   const { oidc, rpcUrl } = useRuntimeConfig(event)
@@ -64,19 +65,32 @@ export default defineEventHandler(async (event) => {
   // Verify the SIWE proof if the provider returned one.
   // Optional: clients that trust their provider can skip this.
   if (userinfo.siwe_message && userinfo.siwe_signature) {
-    const message = new SiweMessage(userinfo.siwe_message)
+    let message: SiweMessage
+    try {
+      message = parseSignedSiwe(userinfo.siwe_message, {
+        issuer: oidc.issuer,
+        redirectUri: oidc.redirectUri,
+        subject: userinfo.sub,
+      })
+    } catch {
+      throw createError({ statusCode: 403, message: 'Invalid SIWE message' })
+    }
     const publicClient = createPublicClient({
       chain: { id: message.chainId } as any,
       transport: http(rpcUrl),
     })
     const siweConfig = await createViemConfig({ publicClient })
+    const issuer = new URL(oidc.issuer)
     const { success, error } = await message.verify(
       {
         signature: userinfo.siwe_signature,
-        domain: message.domain,
+        domain: issuer.host,
+        uri: issuer.origin,
+        // The provider owns and checks the SIWE nonce against its interaction.
+        // The client binds this callback to its own state and PKCE verifier.
         nonce: message.nonce,
       },
-      { config: siweConfig },
+      { config: siweConfig, suppressExceptions: true },
     )
     if (!success) {
       throw createError({
