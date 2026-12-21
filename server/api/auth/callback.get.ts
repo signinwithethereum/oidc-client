@@ -1,5 +1,6 @@
 import { type SiweMessage, createViemConfig } from '@signinwithethereum/siwe'
 import { createPublicClient, http } from 'viem'
+import { readSiweProof } from '../../utils/id-token'
 import { parseSignedSiwe } from '../../utils/signed-siwe'
 
 export default defineEventHandler(async (event) => {
@@ -49,6 +50,16 @@ export default defineEventHandler(async (event) => {
     body: new URLSearchParams(body).toString(),
   })
 
+  let subject: string
+  try {
+    subject = await config.verifyIdToken(
+      tokens.id_token,
+      registration.client_id,
+    )
+  } catch {
+    throw createError({ statusCode: 403, message: 'Invalid OIDC ID token' })
+  }
+
   // Fetch user info
   const userinfo = await $fetch<{
     sub: string
@@ -62,15 +73,19 @@ export default defineEventHandler(async (event) => {
     },
   })
 
-  // Verify the SIWE proof if the provider returned one.
-  // Optional: clients that trust their provider can skip this.
-  if (userinfo.siwe_message && userinfo.siwe_signature) {
+  let proof: ReturnType<typeof readSiweProof>
+  try {
+    proof = readSiweProof(userinfo, subject)
+  } catch {
+    throw createError({ statusCode: 403, message: 'Invalid OIDC UserInfo' })
+  }
+  if (proof) {
     let message: SiweMessage
     try {
-      message = parseSignedSiwe(userinfo.siwe_message, {
+      message = parseSignedSiwe(proof.message, {
         issuer: oidc.issuer,
         redirectUri: oidc.redirectUri,
-        subject: userinfo.sub,
+        subject,
       })
     } catch {
       throw createError({ statusCode: 403, message: 'Invalid SIWE message' })
@@ -83,7 +98,7 @@ export default defineEventHandler(async (event) => {
     const issuer = new URL(oidc.issuer)
     const { success, error } = await message.verify(
       {
-        signature: userinfo.siwe_signature,
+        signature: proof.signature,
         domain: issuer.host,
         uri: issuer.origin,
         // The provider owns and checks the SIWE nonce against its interaction.
@@ -106,10 +121,10 @@ export default defineEventHandler(async (event) => {
   await session.update({
     state: undefined,
     user: {
-      sub: userinfo.sub,
+      sub: subject,
       preferredUsername: userinfo.preferred_username,
       picture: userinfo.picture,
-      siweVerified: !!(userinfo.siwe_message && userinfo.siwe_signature),
+      siweVerified: !!proof,
     },
     accessToken: tokens.access_token,
   })

@@ -23,6 +23,9 @@ flowchart LR
 5. Provider verifies the signature, issues an authorization code
 6. Client exchanges the code for tokens, verifies the SIWE proof when supplied, and creates a session
 
+The client checks the issuer's RS256 signature, token lifetime and client ID,
+then requires the UserInfo subject to match the ID token exactly. The SIWE
+proof is optional. When supplied, both the message and signature are required.
 The client checks the original signed text against the configured issuer's host
 and origin, the callback URL in the first resource, and the Ethereum account
 in the provider's `eip155` subject. The provider checks the SIWE nonce against
