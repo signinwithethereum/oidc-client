@@ -21,7 +21,15 @@ flowchart LR
 3. Provider prompts the user to sign a SIWE message with their wallet
 4. Wallet returns the cryptographic signature
 5. Provider verifies the signature, issues an authorization code
-6. Client exchanges the code for tokens, independently verifies the SIWE proof, and creates a session
+6. Client exchanges the code for tokens, verifies the SIWE proof when supplied, and creates a session
+
+The client checks the issuer's RS256 signature, token lifetime and client ID,
+then requires the UserInfo subject to match the ID token exactly. The SIWE
+proof is optional. When supplied, both the message and signature are required.
+The client checks the original signed text against the configured issuer's host
+and origin, the callback URL in the first resource, and the Ethereum account
+in the provider's `eip155` subject. The provider checks the SIWE nonce against
+its interaction. The client checks its own state and uses PKCE for the code exchange.
 
 The client uses [dynamic client registration](https://openid.net/specs/openid-connect-registration-1_0.html) to automatically register itself with the provider on first use.
 
